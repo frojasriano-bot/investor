@@ -2,6 +2,7 @@
 __pycache__/
 *.pyc
 data/fundamentals_cache.json
+data/sp500_constituents_cache.json
 data/backtest_cache/
 notebooks/backtest_results.csv
 .streamlit/

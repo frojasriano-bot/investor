@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.data_fetch import fetch_fundamentals
 from src.rationale import explain
 from src.scoring import FACTORS, build_scores
-from src.universe import DEFAULT_UNIVERSE
+from src.universe import DEFAULT_UNIVERSE, fetch_sp500_tickers
 
 st.set_page_config(page_title="Buffett Alpha Bot", page_icon="📈", layout="wide")
 
@@ -35,9 +35,26 @@ st.caption(
 
 with st.sidebar:
     st.header("Universe")
-    use_default = st.checkbox("Use default universe (50 large-cap stocks)", value=True)
-    if use_default:
+    universe_choice = st.radio(
+        "Universe",
+        ["Default (54 large-cap stocks)", "Full S&P 500 (slower)", "Custom list"],
+        index=0,
+    )
+    force_refresh = st.checkbox("Force refresh data (ignore cache)", value=False)
+
+    if universe_choice == "Default (54 large-cap stocks)":
         tickers = DEFAULT_UNIVERSE
+    elif universe_choice == "Full S&P 500 (slower)":
+        st.caption(
+            "Scrapes the current constituent list from Wikipedia (cached 24h), "
+            "then fetches fundamentals for ~500 tickers concurrently — expect "
+            "this to take a couple of minutes on first run."
+        )
+        try:
+            tickers = fetch_sp500_tickers(force_refresh=force_refresh)
+        except RuntimeError as exc:
+            st.error(str(exc))
+            tickers = []
     else:
         raw = st.text_area(
             "Enter tickers, comma-separated",
@@ -45,9 +62,8 @@ with st.sidebar:
         )
         tickers = [t.strip().upper() for t in raw.split(",") if t.strip()]
 
-    force_refresh = st.checkbox("Force refresh data (ignore cache)", value=False)
-    top_n = st.slider("Show top N suggestions", 5, 50, 15)
-    run = st.button("Run screener", type="primary")
+    top_n = st.slider("Show top N suggestions", 5, 100, 15)
+    run = st.button("Run screener", type="primary", disabled=not tickers)
 
     st.divider()
     st.markdown(
