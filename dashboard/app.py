@@ -19,6 +19,7 @@ import streamlit as st
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from src.data_fetch import fetch_fundamentals
+from src.heartbeat import load_heartbeat, write_heartbeat
 from src.journal import evaluate_journal, load_journal, log_suggestions, summarize
 from src.rationale import explain
 from src.scoring import FACTORS, build_scores
@@ -33,6 +34,23 @@ st.caption(
     "financial safety, valuation, and capital discipline. Educational research tool "
     "only — **not investment advice.**"
 )
+
+_hb = load_heartbeat()
+if _hb is not None:
+    _when = _hb["run_at_utc"]
+    if _hb["status"] != "ok":
+        st.error(
+            f"⚠️ Last run ({_when}) was **degraded**: only {_hb['tickers_ok']}/{_hb['tickers_attempted']} "
+            "tickers returned usable data. Results from that run (including any automated journal "
+            "entries) may be unreliable."
+        )
+    elif _hb["is_stale"]:
+        st.warning(
+            f"⚠️ Last recorded run was {_hb['age_hours']:.0f} hours ago ({_when}) — the scheduled "
+            "automation may have stopped running. Check the routine at claude.ai/code/routines."
+        )
+    else:
+        st.caption(f"✅ Last run: {_when} — {_hb['tickers_ok']}/{_hb['tickers_attempted']} tickers OK")
 
 with st.sidebar:
     st.header("Universe")
@@ -92,6 +110,8 @@ if run:
     with st.spinner(f"Fetching fundamentals for {len(tickers)} tickers..."):
         fundamentals = fetch_fundamentals(tickers, force_refresh=force_refresh)
         st.session_state.scores = build_scores(fundamentals, sector_neutral=sector_neutral)
+        tickers_ok = sum(1 for d in fundamentals.values() if "_error" not in d)
+        write_heartbeat(tickers_attempted=len(tickers), tickers_ok=tickers_ok, note="manual dashboard run")
 
 df = st.session_state.scores
 
@@ -100,8 +120,14 @@ if df is None:
 else:
     valid = df.dropna(subset=["BuffettScore"])
     top = valid.head(top_n)
+    n_excluded = len(df) - len(valid)
 
     st.subheader(f"Top {len(top)} suggestions, ranked by Buffett Score")
+    if n_excluded:
+        st.caption(
+            f"{n_excluded} of {len(df)} tickers excluded: not enough underlying data "
+            "(fewer than half of a factor's metrics present) to score reliably."
+        )
     display_cols = {
         "shortName": "Name",
         "sector": "Sector",

@@ -17,8 +17,15 @@ agreed for v1 (grilled and settled before building):
 - Rebalanced quarterly: top-N by BuffettScore, equal-weighted.
 - A stock is dropped from a given quarter's ranking (whether a new entry or
   an existing holding) if more than half of any one factor's underlying
-  metrics are missing that quarter, rather than silently averaging
-  whatever's left the way the live screener does.
+  metrics are missing that quarter (the live screener enforces the same
+  floor as of its own fix - this used to be a backtest-only safeguard, now
+  shared).
+- Sector-neutral by default, matching the live screener's default (see
+  src.scoring) - but there's no free source of a ticker's *historical*
+  point-in-time GICS sector, so today's sector is applied retroactively
+  across the whole window. Mostly safe for a ~4yr lookback; a ticker that
+  changed sectors (reclassification, business pivot) during the window
+  would be scored against the wrong peer group for its earlier quarters.
 - Flat transaction cost assumption (no modeled bid-ask/volume slippage),
   applied to that quarter's turnover only.
 - Benchmarked against ^SP500TR (S&P 500 Total Return Index, dividends
@@ -41,7 +48,7 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
-from src.scoring import FACTORS, METRIC_MAP, _payout_sweet_spot_score, _zscore
+from src.scoring import FACTORS, METRIC_MAP, _payout_sweet_spot_score, _zscore, _zscore_within_groups
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 CACHE_DIR = DATA_DIR / "backtest_cache"
@@ -147,7 +154,16 @@ def fetch_ticker_history(ticker: str, start: str, force_refresh: bool = False) -
     except Exception:
         shares = pd.Series(dtype=float, index=pd.DatetimeIndex([]))
 
-    payload = {"fundamentals": fundamentals, "price": price, "shares": shares}
+    try:
+        # Today's sector, applied retroactively across the whole backtest
+        # window - there's no free source of a ticker's *historical*
+        # point-in-time GICS sector, so this assumes it hasn't changed.
+        # Mostly safe for a ~4yr window; disclosed as a caveat in the report.
+        sector = t.info.get("sector")
+    except Exception:
+        sector = None
+
+    payload = {"fundamentals": fundamentals, "price": price, "shares": shares, "sector": sector}
     _save_to_cache(ticker, payload)
     return payload
 
@@ -204,7 +220,7 @@ def compute_point_in_time_metrics(history: dict[str, dict], rebalance_dates: lis
             price_val, shares_val = _asof_price_and_shares(price, shares, date)
             market_cap = price_val * shares_val if pd.notna(price_val) and pd.notna(shares_val) else np.nan
 
-            metrics: dict[str, float] = {"ticker": ticker, "date": date}
+            metrics: dict[str, float] = {"ticker": ticker, "date": date, "sector": h.get("sector")}
 
             if asof is None:
                 records.append(metrics)
@@ -225,13 +241,16 @@ def compute_point_in_time_metrics(history: dict[str, dict], rebalance_dates: lis
             fcf = row.get("Free Cash Flow")
             div_paid = row.get("Cash Dividends Paid")  # reported as a negative outflow
 
-            metrics["returnOnEquity"] = ni / equity if ni is not None and equity else None
-            metrics["returnOnAssets"] = ni / assets if ni is not None and assets else None
+            # equity > 0 guard: with negative book equity, ni/equity flips sign (a lossmaking,
+            # negative-equity company reads as positively "profitable") - treat as unmeasurable
+            # rather than silently wrong, same spirit as the trailingPE > 0 guard below.
+            metrics["returnOnEquity"] = ni / equity if ni is not None and equity and equity > 0 else None
+            metrics["returnOnAssets"] = ni / assets if ni is not None and assets and assets > 0 else None
             metrics["grossMargins"] = gp / rev if gp is not None and rev else None
             metrics["operatingMargins"] = op_inc / rev if op_inc is not None and rev else None
             metrics["grossProfitability"] = gp / assets if gp is not None and assets else None
             metrics["currentRatio"] = cur_assets / cur_liab if cur_assets is not None and cur_liab else None
-            metrics["debtToEquity"] = debt / equity if debt is not None and equity else None
+            metrics["debtToEquity"] = debt / equity if debt is not None and equity and equity > 0 else None
 
             if prev_row is not None:
                 prev_ni, prev_rev = prev_row.get("Net Income"), prev_row.get("Total Revenue")
@@ -289,14 +308,22 @@ def compute_rolling_beta(history: dict[str, dict], benchmark_price: pd.Series, r
 # Scoring with a minimum-coverage threshold (stricter than the live screener)
 # ---------------------------------------------------------------------------
 
-def score_one_quarter(metrics: pd.DataFrame, min_coverage: float = MIN_FACTOR_COVERAGE) -> pd.DataFrame:
-    """metrics: one row per ticker, columns = METRIC_MAP metric names (as
-    produced by compute_point_in_time_metrics + compute_rolling_beta for a
-    single rebalance date). Returns ticker-indexed factor + BuffettScore
+def score_one_quarter(
+    metrics: pd.DataFrame, min_coverage: float = MIN_FACTOR_COVERAGE, sector_neutral: bool = True
+) -> pd.DataFrame:
+    """metrics: one row per ticker, columns = METRIC_MAP metric names plus
+    `sector` (as produced by compute_point_in_time_metrics + compute_rolling_beta
+    for a single rebalance date). Returns ticker-indexed factor + BuffettScore
     columns, with a factor forced to NaN for a ticker if more than
     `1 - min_coverage` of that factor's metrics are missing.
+
+    sector_neutral: z-score within each ticker's (today's, applied
+    retroactively) sector rather than across the whole quarter's universe -
+    matches the live screener's default (src/scoring.py) as of the fix that
+    closed the methodology gap between the two.
     """
     df = metrics.set_index("ticker")
+    groups = df["sector"].fillna("Unknown") if sector_neutral and "sector" in df.columns else None
     factor_metric_names: dict[str, list[str]] = {f: [] for f in FACTORS}
     for metric, (factor, _) in METRIC_MAP.items():
         factor_metric_names[factor].append(metric)
@@ -314,7 +341,7 @@ def score_one_quarter(metrics: pd.DataFrame, min_coverage: float = MIN_FACTOR_CO
             if metric == "payoutRatio":
                 z = _payout_sweet_spot_score(df[metric])
             else:
-                z = _zscore(df[metric])
+                z = _zscore_within_groups(df[metric], groups) if groups is not None else _zscore(df[metric])
                 if higher_is_better is False:
                     z = -z
             parts.append(z.rename(metric))
@@ -348,6 +375,7 @@ def run_backtest(
     top_n: int = TOP_N,
     min_coverage: float = MIN_FACTOR_COVERAGE,
     one_way_cost_bps: float = ONE_WAY_COST_BPS,
+    sector_neutral: bool = True,
 ) -> dict[str, Any]:
     all_price_dates = sorted(set().union(*[set(h["price"].index) for h in history.values() if not h["price"].empty]))
     if not all_price_dates:
@@ -369,7 +397,7 @@ def run_backtest(
 
     for i, date in enumerate(rebalance_dates):
         quarter_metrics = metrics_panel[metrics_panel["date"] == date]
-        scores = score_one_quarter(quarter_metrics, min_coverage=min_coverage)
+        scores = score_one_quarter(quarter_metrics, min_coverage=min_coverage, sector_neutral=sector_neutral)
         ranked = scores["BuffettScore"].dropna().sort_values(ascending=False)
         chosen = ranked.head(top_n).index
         new_weights = pd.Series(1.0 / len(chosen), index=chosen) if len(chosen) else pd.Series(dtype=float)

@@ -13,13 +13,23 @@ too few members to produce a stable estimate (MIN_SECTOR_GROUP_SIZE) falls
 back to a universe-wide z-score for that sector instead of forcing a
 synthetic peer group on too little data.
 
+A factor also needs a minimum fraction of its underlying metrics actually
+present for a given ticker (MIN_FACTOR_COVERAGE) or that factor's score is
+NaN for that ticker, rather than a thin, unrepresentative subset producing
+a confident-looking number - e.g. without this, a ticker with real data on
+only one of quality's seven metrics would still get a full quality score.
+This mirrors src/backtest.py's stricter coverage gate, previously only
+enforced in the backtest, not here.
+
 This is a research/education tool, not investment advice.
 """
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
 MIN_SECTOR_GROUP_SIZE = 5
+MIN_FACTOR_COVERAGE = 0.5
 
 # metric -> (factor, higher_is_better)
 METRIC_MAP = {
@@ -53,7 +63,13 @@ def _zscore(series: pd.Series) -> pd.Series:
     s = series.astype(float)
     mean, std = s.mean(skipna=True), s.std(skipna=True)
     if not std or pd.isna(std) or std == 0:
-        return pd.Series(0.0, index=s.index)
+        # Every actually-present value is "average" (identical, or too few
+        # to have a spread) - but a value that was missing must STAY
+        # missing, or a coverage check downstream can't tell "no data" from
+        # "0.0 z-score" (this is exactly backwards from a plain
+        # pd.Series(0.0, index=s.index), which used to silently fill real
+        # NaNs with 0 too).
+        return pd.Series(0.0, index=s.index).where(s.notna())
     return (s - mean) / std
 
 
@@ -88,12 +104,19 @@ def _payout_sweet_spot_score(payout_ratio: pd.Series) -> pd.Series:
     return payout_ratio.apply(score)
 
 
-def build_scores(fundamentals: dict[str, dict], sector_neutral: bool = True) -> pd.DataFrame:
+def build_scores(
+    fundamentals: dict[str, dict], sector_neutral: bool = True, min_coverage: float = MIN_FACTOR_COVERAGE
+) -> pd.DataFrame:
     """fundamentals: {ticker: {field: value}} as returned by data_fetch.fetch_fundamentals.
 
     sector_neutral: z-score each metric within its GICS sector rather than
     across the whole universe (see module docstring). Set to False to get
     the old universe-wide behavior, e.g. for comparison.
+
+    min_coverage: minimum fraction of a factor's metrics that must be
+    present for a ticker, or that factor's score (and therefore
+    BuffettScore) is NaN for that ticker rather than computed from a thin,
+    unrepresentative subset.
 
     Returns a DataFrame indexed by ticker with per-factor z-scores, a
     composite BuffettScore, and the raw metrics for display/rationale.
@@ -122,7 +145,9 @@ def build_scores(fundamentals: dict[str, dict], sector_neutral: bool = True) -> 
     for factor, parts in factor_components.items():
         if parts:
             combined = pd.concat(parts, axis=1)
-            factor_scores[f"{factor}_score"] = combined.mean(axis=1, skipna=True)
+            coverage = combined.notna().sum(axis=1) / len(parts)
+            factor_mean = combined.mean(axis=1, skipna=True)
+            factor_scores[f"{factor}_score"] = factor_mean.where(coverage >= min_coverage, np.nan)
         else:
             factor_scores[f"{factor}_score"] = 0.0
 

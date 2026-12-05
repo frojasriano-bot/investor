@@ -38,6 +38,7 @@ def main() -> None:
     parser.add_argument("--sp500", action="store_true", help="Use the full S&P 500 instead of the default 54-stock universe")
     parser.add_argument("--refresh", action="store_true", help="Bypass the backtest data cache")
     parser.add_argument("--max-workers", type=int, default=10, help="Concurrent yfinance fetch threads")
+    parser.add_argument("--no-sector-neutral", action="store_true", help="Use universe-wide scoring instead of sector-neutral (old behavior, for comparison)")
     args = parser.parse_args()
 
     if args.tickers:
@@ -54,11 +55,25 @@ def main() -> None:
 
     n_ok = sum(1 for h in history.values() if not h["price"].empty)
     print(f"Got price history for {n_ok}/{len(tickers)} tickers.\n")
+    if n_ok < len(tickers) * 0.5:
+        print(
+            f"WARNING: only {n_ok}/{len(tickers)} tickers returned price history - "
+            "this usually means Yahoo Finance is rate-limiting this connection. "
+            "Results below may be unreliable; consider re-running later.\n"
+        )
 
-    benchmark_price = yf.Ticker(BENCHMARK_TICKER).history(start=start, auto_adjust=False)["Adj Close"]
-    benchmark_price.index = pd.to_datetime(benchmark_price.index).tz_localize(None)
+    try:
+        benchmark_price = yf.Ticker(BENCHMARK_TICKER).history(start=start, auto_adjust=False)["Adj Close"]
+        if benchmark_price.empty:
+            raise ValueError("empty benchmark price history")
+        benchmark_price.index = pd.to_datetime(benchmark_price.index).tz_localize(None)
+    except Exception as exc:
+        sys.exit(f"Couldn't fetch the benchmark ({BENCHMARK_TICKER}) price history, aborting: {exc}")
 
-    result = run_backtest(tickers, history, benchmark_price, top_n=TOP_N, min_coverage=MIN_FACTOR_COVERAGE, one_way_cost_bps=ONE_WAY_COST_BPS)
+    result = run_backtest(
+        tickers, history, benchmark_price, top_n=TOP_N, min_coverage=MIN_FACTOR_COVERAGE,
+        one_way_cost_bps=ONE_WAY_COST_BPS, sector_neutral=not args.no_sector_neutral,
+    )
     bench_returns = benchmark_quarterly_returns(benchmark_price, result["rebalance_dates"])
     report = performance_report(result["quarterly_returns"], bench_returns)
 
@@ -110,9 +125,13 @@ def main() -> None:
   depends on live price) moves every quarter.
 - Flat {ONE_WAY_COST_BPS * 2}bps round-trip cost assumption on turnover - not a real
   slippage model, no market-impact or liquidity effects.
-- Minimum data coverage threshold ({MIN_FACTOR_COVERAGE:.0%} of a factor's metrics) is
-  stricter than the live screener, so some tickers may be excluded from a
-  quarter's ranking here that the dashboard would still show a score for.
+- Minimum data coverage threshold ({MIN_FACTOR_COVERAGE:.0%} of a factor's metrics) - the
+  live screener now enforces this too, so this is shared, not a divergence.
+- Sector-neutral scoring uses each ticker's CURRENT sector applied
+  retroactively across the whole window (no free source of historical
+  point-in-time GICS sector) - a ticker that was reclassified or pivoted
+  business lines during the window is scored against today's peer group
+  for its earlier quarters too.
 - Beta mismatch with the live screener: the dashboard shows Yahoo's own
   '.info' beta (~5 years of monthly returns). There's no free source of a
   *historical* point-in-time version of that, so this backtest estimates
