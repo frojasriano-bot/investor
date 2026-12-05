@@ -1,0 +1,5 @@
+.venv/
+__pycache__/
+*.pyc
+data/fundamentals_cache.json
+.streamlit/

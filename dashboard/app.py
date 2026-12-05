@@ -1,0 +1,116 @@
+"""Buffett Alpha Bot — Streamlit dashboard.
+
+A research/screener tool that ranks stocks on Buffett-style factors
+(quality, safety, valuation, capital discipline) derived from the academic
+literature summarized in ../research/buffetts_alpha_research.md.
+
+NOT investment advice. No trades are placed; this only displays a ranked
+watchlist with explainable rationale for further research.
+
+Run with:  streamlit run dashboard/app.py
+"""
+import sys
+from pathlib import Path
+
+import pandas as pd
+import plotly.express as px
+import streamlit as st
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from src.data_fetch import fetch_fundamentals
+from src.rationale import explain
+from src.scoring import FACTORS, build_scores
+from src.universe import DEFAULT_UNIVERSE
+
+st.set_page_config(page_title="Buffett Alpha Bot", page_icon="📈", layout="wide")
+
+st.title("📈 Buffett Alpha Bot")
+st.caption(
+    "A rules-based screener that ranks stocks on the factors academic research "
+    "attributes to Warren Buffett's long-run outperformance: quality/profitability, "
+    "financial safety, valuation, and capital discipline. Educational research tool "
+    "only — **not investment advice.**"
+)
+
+with st.sidebar:
+    st.header("Universe")
+    use_default = st.checkbox("Use default universe (50 large-cap stocks)", value=True)
+    if use_default:
+        tickers = DEFAULT_UNIVERSE
+    else:
+        raw = st.text_area(
+            "Enter tickers, comma-separated",
+            value="AAPL, MSFT, KO, JNJ, BRK-B",
+        )
+        tickers = [t.strip().upper() for t in raw.split(",") if t.strip()]
+
+    force_refresh = st.checkbox("Force refresh data (ignore cache)", value=False)
+    top_n = st.slider("Show top N suggestions", 5, 50, 15)
+    run = st.button("Run screener", type="primary")
+
+    st.divider()
+    st.markdown(
+        "**Methodology:** see `research/buffetts_alpha_research.md` for the "
+        "academic basis (Frazzini-Kabiller-Pedersen *Buffett's Alpha*, "
+        "Frazzini-Pedersen *Betting Against Beta*, Asness-Frazzini-Pedersen "
+        "*Quality Minus Junk*, Novy-Marx gross profitability, Fama-French value)."
+    )
+
+if "scores" not in st.session_state:
+    st.session_state.scores = None
+
+if run:
+    with st.spinner(f"Fetching fundamentals for {len(tickers)} tickers..."):
+        fundamentals = fetch_fundamentals(tickers, force_refresh=force_refresh)
+        st.session_state.scores = build_scores(fundamentals)
+
+df = st.session_state.scores
+
+if df is None:
+    st.info("Configure a universe in the sidebar and click **Run screener** to get started.")
+else:
+    valid = df.dropna(subset=["BuffettScore"])
+    top = valid.head(top_n)
+
+    st.subheader(f"Top {len(top)} suggestions, ranked by Buffett Score")
+    display_cols = {
+        "shortName": "Name",
+        "sector": "Sector",
+        "BuffettScore": "Buffett Score",
+        "quality_score": "Quality",
+        "safety_score": "Safety",
+        "value_score": "Value",
+        "payout_score": "Payout",
+    }
+    table = top[list(display_cols.keys())].rename(columns=display_cols)
+    st.dataframe(
+        table.style.format(
+            {c: "{:.2f}" for c in ["Buffett Score", "Quality", "Safety", "Value", "Payout"]}
+        ),
+        use_container_width=True,
+    )
+
+    fig = px.bar(
+        top.reset_index().rename(columns={"index": "Ticker"}),
+        x="Ticker",
+        y="BuffettScore",
+        color="sector",
+        title="Buffett Score by ticker",
+    )
+    st.plotly_chart(fig, use_container_width=True)
+
+    st.subheader("Why did it rank here? (select a ticker)")
+    pick = st.selectbox("Ticker", options=list(top.index))
+    if pick:
+        st.markdown(explain(top.loc[pick]))
+
+    with st.expander("Show raw data / factor scores for full universe"):
+        st.dataframe(df, use_container_width=True)
+
+    st.caption(
+        "Scores are z-scores relative to the chosen universe, not absolute "
+        "guarantees of quality — a stock can only look 'safe' or 'cheap' "
+        "relative to the peers you included. Data via Yahoo Finance (yfinance); "
+        "fields are sometimes missing or delayed. Always do your own research."
+    )
