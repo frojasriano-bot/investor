@@ -92,20 +92,26 @@ def evaluate_journal(journal: pd.DataFrame, benchmark_ticker: str = BENCHMARK_TI
     except Exception:
         benchmark_price = pd.Series(dtype=float)
 
+    # Fetch each ticker's price history once, starting from the *earliest*
+    # date it was ever logged - a ticker can be logged on several different
+    # dates across runs, and fetching per-row (keyed only by ticker) would
+    # silently truncate an earlier row's history if a later-dated row for
+    # the same ticker happened to be processed first.
+    earliest_by_ticker = journal.groupby("ticker")["date"].min()
     price_cache: dict[str, pd.Series] = {}
+    for ticker, earliest_date in earliest_by_ticker.items():
+        try:
+            p = yf.Ticker(ticker).history(start=earliest_date, auto_adjust=False)["Adj Close"]
+            p.index = pd.to_datetime(p.index).tz_localize(None)
+        except Exception:
+            p = pd.Series(dtype=float)
+        price_cache[ticker] = p
+
     out_rows = []
     now = pd.Timestamp.now()
 
     for _, row in journal.iterrows():
         ticker, log_date = row["ticker"], pd.Timestamp(row["date"])
-
-        if ticker not in price_cache:
-            try:
-                p = yf.Ticker(ticker).history(start=log_date, auto_adjust=False)["Adj Close"]
-                p.index = pd.to_datetime(p.index).tz_localize(None)
-            except Exception:
-                p = pd.Series(dtype=float)
-            price_cache[ticker] = p
         p = price_cache[ticker][price_cache[ticker].index >= log_date]
         b = benchmark_price[benchmark_price.index >= log_date] if len(benchmark_price) else pd.Series(dtype=float)
 
