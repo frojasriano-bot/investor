@@ -27,6 +27,7 @@ from src.backtest import (
     performance_report,
     run_backtest,
 )
+from src.factors import fetch_monthly_factors, multi_factor_alpha, quarterly_factor_returns
 from src.universe import DEFAULT_UNIVERSE, fetch_sp500_tickers
 
 import yfinance as yf
@@ -95,7 +96,32 @@ def main() -> None:
     print(f"Sharpe ratio (rf=0):        {report['sharpe']:.2f}")
     print(f"Max drawdown:               {report['max_drawdown']:.2%}")
     print(f"Beta vs. S&P 500 TR:        {report['beta_vs_benchmark']:.2f}")
-    print(f"Annualized alpha:           {report['annualized_alpha']:.2%}")
+    print(f"Annualized alpha (CAPM, single-factor): {report['annualized_alpha']:.2%}")
+
+    try:
+        monthly_factors = fetch_monthly_factors()
+        quarterly_factors = quarterly_factor_returns(monthly_factors, result["rebalance_dates"])
+        mfa = multi_factor_alpha(
+            result["quarterly_returns"].iloc[1:], quarterly_factors.iloc[1:], factor_cols=("Mkt-RF", "BAB", "QMJ")
+        )
+        print()
+        print("=" * 72)
+        print("MULTI-FACTOR ALPHA  (Mkt-RF + AQR's own BAB + QMJ series, OLS)")
+        print("=" * 72)
+        print(f"Annualized alpha (multi-factor):        {mfa['annualized_alpha']:.2%}")
+        print(f"  vs. single-factor CAPM alpha above:   {report['annualized_alpha']:.2%}")
+        print(f"Factor loadings: Mkt-RF={mfa['betas']['Mkt-RF']:.2f}  BAB={mfa['betas']['BAB']:.2f}  QMJ={mfa['betas']['QMJ']:.2f}")
+        print(f"R-squared: {mfa['r_squared']:.2f}  ({mfa['n_obs']} quarterly obs, {mfa['n_params']} params - "
+              f"{mfa['n_obs'] - mfa['n_params']} residual degrees of freedom, treat as directional only)")
+        print("This is the same comparison the Buffett's Alpha paper itself makes: once you")
+        print("control for BAB and QMJ exposure, how much alpha is actually left? Compare the")
+        print("two alpha numbers above - if multi-factor alpha is much smaller than the CAPM")
+        print("figure, that's consistent with the paper's own finding (alpha -> ~0.3% once")
+        print("BAB/QMJ are controlled for), not a contradiction of it.")
+    except RuntimeError as exc:
+        print()
+        print(f"Could not compute multi-factor alpha (factor data fetch failed): {exc}")
+        mfa = None
 
     out_csv = Path(__file__).resolve().parent / "backtest_results.csv"
     pd.DataFrame({
@@ -140,6 +166,13 @@ def main() -> None:
   Yahoo's for low-beta defensive names. The "safety" factor here is not
   directly comparable to what the live screener would show for the same
   ticker today.
+- Multi-factor alpha is a genuine improvement over single-factor CAPM
+  alpha (real AQR BAB/QMJ series, not a proxy) but still only ~14
+  quarterly observations against 4 fitted parameters - treat the factor
+  loadings and alpha as directional, not precise, same as everything else
+  here. It also doesn't change the backtest's other limitations (short
+  window, non-independent validation, survivorship bias) - it only fixes
+  the specific "CAPM alpha overstates the edge" problem.
 This is a research/education tool. Not investment advice.""")
 
 

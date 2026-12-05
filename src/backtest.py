@@ -62,12 +62,13 @@ MIN_FACTOR_COVERAGE = 0.5  # drop a stock from a factor's score if >50% of that 
 BETA_WINDOW_DAYS = 252
 DEFAULT_MAX_WORKERS = 10  # each ticker needs ~5 sequential yfinance calls; sequential across tickers too would be impractical at S&P 500 scale
 
-ANNUAL_INCOME_ROWS = ["Net Income", "Total Revenue", "Gross Profit", "Operating Income", "EBITDA"]
+ANNUAL_INCOME_ROWS = ["Net Income", "Total Revenue", "Gross Profit", "Operating Income", "EBITDA", "EBIT", "Interest Expense"]
 ANNUAL_BALANCE_ROWS = [
     "Total Assets", "Stockholders Equity", "Current Assets", "Current Liabilities",
     "Total Debt", "Cash And Cash Equivalents",
 ]
-ANNUAL_CASHFLOW_ROWS = ["Free Cash Flow", "Cash Dividends Paid"]
+ANNUAL_CASHFLOW_ROWS = ["Free Cash Flow", "Cash Dividends Paid", "Repurchase Of Capital Stock"]
+MIN_EARNINGS_VOLATILITY_YEARS = 3  # need at least 2 YoY growth figures (3 NI data points) for a std dev
 
 
 # ---------------------------------------------------------------------------
@@ -185,6 +186,20 @@ def fetch_universe_history(
 # Point-in-time metric reconstruction
 # ---------------------------------------------------------------------------
 
+def _clean(x: Any) -> Any:
+    """row.get(...) on a financial-statement Series returns NaN (a float,
+    truthy in Python) for a genuinely-missing value, not None - every
+    "is not None" / truthy check downstream silently treats that as
+    present otherwise, leaking NaN into a ratio instead of correctly
+    treating it as missing. Normalize at the source instead of chasing
+    every call site."""
+    if x is None:
+        return None
+    if isinstance(x, float) and np.isnan(x):
+        return None
+    return x
+
+
 def _asof_price_and_shares(price: pd.DataFrame, shares: pd.Series, date: pd.Timestamp) -> tuple[float, float]:
     p = price["Close"][price.index <= date]
     s = shares[shares.index <= date] if len(shares) else pd.Series(dtype=float)
@@ -204,6 +219,22 @@ def _asof_fundamentals_row(fundamentals: pd.DataFrame, date: pd.Timestamp) -> pd
     row = fundamentals.loc[asof_date]
     prev_row = fundamentals.loc[prior.max()] if len(prior) else None
     return row, prev_row
+
+
+def _earnings_volatility_asof(fundamentals: pd.DataFrame, asof_date: pd.Timestamp) -> float | None:
+    """Std dev of YoY net income growth across all annual periods on or
+    before asof_date - the backtest's point-in-time version of
+    src.data_fetch._earnings_volatility, using only years already filed as
+    of this particular quarter (not the ticker's full modern history)."""
+    if "Net Income" not in fundamentals.columns:
+        return None
+    available = fundamentals.index[fundamentals.index <= asof_date]
+    ni = fundamentals.loc[sorted(available), "Net Income"].dropna()
+    ni = ni[ni != 0]
+    if len(ni) < MIN_EARNINGS_VOLATILITY_YEARS:
+        return None
+    growth = ni.pct_change().dropna()  # already chronological (sorted ascending)
+    return float(growth.std(ddof=1)) if len(growth) >= 2 else None
 
 
 def compute_point_in_time_metrics(history: dict[str, dict], rebalance_dates: list[pd.Timestamp]) -> pd.DataFrame:
@@ -227,19 +258,22 @@ def compute_point_in_time_metrics(history: dict[str, dict], rebalance_dates: lis
                 continue
             row, prev_row = asof
 
-            ni = row.get("Net Income")
-            rev = row.get("Total Revenue")
-            gp = row.get("Gross Profit")
-            op_inc = row.get("Operating Income")
-            ebitda = row.get("EBITDA")
-            assets = row.get("Total Assets")
-            equity = row.get("Stockholders Equity")
-            cur_assets = row.get("Current Assets")
-            cur_liab = row.get("Current Liabilities")
-            debt = row.get("Total Debt")
-            cash = row.get("Cash And Cash Equivalents")
-            fcf = row.get("Free Cash Flow")
-            div_paid = row.get("Cash Dividends Paid")  # reported as a negative outflow
+            ni = _clean(row.get("Net Income"))
+            rev = _clean(row.get("Total Revenue"))
+            gp = _clean(row.get("Gross Profit"))
+            op_inc = _clean(row.get("Operating Income"))
+            ebitda = _clean(row.get("EBITDA"))
+            assets = _clean(row.get("Total Assets"))
+            equity = _clean(row.get("Stockholders Equity"))
+            cur_assets = _clean(row.get("Current Assets"))
+            cur_liab = _clean(row.get("Current Liabilities"))
+            debt = _clean(row.get("Total Debt"))
+            cash = _clean(row.get("Cash And Cash Equivalents"))
+            fcf = _clean(row.get("Free Cash Flow"))
+            div_paid = _clean(row.get("Cash Dividends Paid"))  # reported as a negative outflow
+            ebit = _clean(row.get("EBIT"))
+            interest_exp = _clean(row.get("Interest Expense"))
+            buyback = _clean(row.get("Repurchase Of Capital Stock"))  # reported as a negative outflow, like dividends
 
             # equity > 0 guard: with negative book equity, ni/equity flips sign (a lossmaking,
             # negative-equity company reads as positively "profitable") - treat as unmeasurable
@@ -253,7 +287,7 @@ def compute_point_in_time_metrics(history: dict[str, dict], rebalance_dates: lis
             metrics["debtToEquity"] = debt / equity if debt is not None and equity and equity > 0 else None
 
             if prev_row is not None:
-                prev_ni, prev_rev = prev_row.get("Net Income"), prev_row.get("Total Revenue")
+                prev_ni, prev_rev = _clean(prev_row.get("Net Income")), _clean(prev_row.get("Total Revenue"))
                 metrics["earningsGrowth"] = (ni / prev_ni - 1) if ni is not None and prev_ni else None
                 metrics["revenueGrowth"] = (rev / prev_rev - 1) if rev is not None and prev_rev else None
             else:
@@ -274,6 +308,11 @@ def compute_point_in_time_metrics(history: dict[str, dict], rebalance_dates: lis
             dps = (div_abs / shares_val) if div_abs is not None and shares_val else None
             metrics["dividendYield"] = (dps / price_val) if dps is not None and price_val else None
             metrics["payoutRatio"] = (div_abs / ni) if div_abs is not None and ni else None
+
+            metrics["interestCoverage"] = (ebit / abs(interest_exp)) if ebit is not None and interest_exp else None
+            metrics["earningsVolatility"] = _earnings_volatility_asof(fundamentals, date)
+            buyback_abs = abs(buyback) if buyback is not None else None
+            metrics["buybackYield"] = (buyback_abs / market_cap) if buyback_abs is not None and market_cap else None
 
             metrics["marketCap"] = market_cap
             records.append(metrics)

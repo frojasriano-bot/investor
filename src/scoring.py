@@ -45,6 +45,8 @@ METRIC_MAP = {
     "debtToEquity": ("safety", False),
     "currentRatio": ("safety", True),
     "beta": ("safety", False),
+    "interestCoverage": ("safety", True),   # EBIT / interest expense - more cushion against debt service = safer
+    "earningsVolatility": ("safety", False),  # std of YoY net income growth - choppier earnings = less safe
     # Value / cheapness (inverted: lower multiple = cheaper = better)
     "trailingPE": ("value", False),
     "forwardPE": ("value", False),
@@ -54,6 +56,7 @@ METRIC_MAP = {
     # Capital discipline / payout
     "dividendYield": ("payout", True),
     "payoutRatio": ("payout", None),  # handled specially: sweet spot, not monotonic
+    "buybackYield": ("payout", True),  # abs(repurchases) / market cap - the other half of QMJ's "payout" (dividends + buybacks)
 }
 
 FACTORS = ["quality", "safety", "value", "payout"]

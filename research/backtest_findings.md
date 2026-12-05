@@ -1,114 +1,102 @@
-# Backtest findings (v2, sector-neutral, full S&P 500, run 2026-12-05)
+# Backtest findings (v3, full S&P 500, run 2026-12-05)
 
-Supersedes the original v1 run. Two methodology changes since v1: (1) the
-live screener's minimum-data-coverage floor is now shared by both, instead
-of being backtest-only; (2) **the backtest is now sector-neutral by
-default**, matching the live dashboard's default (previously the backtest
-scored cross-sectionally while the dashboard didn't — a real divergence,
-now closed; see `src/backtest.py`'s module docstring for the retroactive-
-sector caveat this introduces instead). Read
-`research/buffetts_alpha_research.md` first — this document interprets the
-numbers below *through* that research and repeats none of its caveats in
-full.
+Supersedes v1 (cross-sectional) and v2 (sector-neutral, single-factor alpha
+only). What changed since v2: two new safety metrics (interest coverage,
+earnings volatility) and a new payout metric (buyback yield) are now part
+of the Buffett Score on both the live screener and this backtest, and the
+backtest now reports a genuine **multi-factor alpha** using AQR's own
+published BAB and QMJ factor series (not a proxy) alongside Fama-French's
+market factor and risk-free rate — see `src/factors.py`. Read
+`research/buffetts_alpha_research.md` first; this document interprets the
+numbers below through that research and doesn't repeat its caveats in full.
 
-**Data-quality note on this specific run:** partway through, Yahoo Finance
-began rate-limiting this session (`YFRateLimitError`, HTTP 429/401 "Invalid
-Crumb") after a day of heavy repeated testing. Price history was only
-obtained for 322 of 503 tickers (vs. 494/503 on the v1 run, same free
-endpoint, a calmer day). This isn't a methodology problem — it's the
-project's own disclosed "free, unaudited data" caveat happening live, in
-real time, while writing this. Treat the exact figures below as somewhat
-noisier than the v1 run for that reason; a re-run on a day Yahoo isn't
-rate-limiting this IP would likely differ.
+**Data-quality note on this run:** 434 of 503 tickers returned usable
+price history (down from 494/503 on a calmer day) — this session hit
+Yahoo Finance rate-limiting more than once while developing this feature.
+Same "free, unaudited data" caveat as before, just a second live
+demonstration of it.
 
 **Headline numbers, strategy vs. benchmark, 15 quarters (2022-12 → 2026-09):**
 
 | | Buffett Score top-10 (sector-neutral) | S&P 500 total return |
 |---|---|---|
-| CAGR | 27.13% | 21.85% |
-| Annualized volatility | 10.89% | 12.03% |
-| Sharpe ratio (rf=0) | 2.32 | 1.74 |
-| Max drawdown | **-1.36%** | -4.33% |
-| Beta vs. benchmark | **0.25** | 1.00 |
-| Annualized alpha (CAPM, 1-factor) | 20.05% | — |
+| CAGR | 35.92% | 21.85% |
+| Annualized volatility | 12.62% | 12.03% |
+| Sharpe ratio (rf=0) | 2.58 | 1.74 |
+| Max drawdown | **-1.07%** | -4.33% |
+| Beta vs. benchmark | **0.34** | 1.00 |
+| Annualized alpha (CAPM, single-factor) | 25.46% | — |
+| **Annualized alpha (multi-factor: Mkt-RF + BAB + QMJ)** | **23.51%** | — |
 
-## What changed vs. the v1 (non-sector-neutral) run
+Factor loadings from the multi-factor regression: Mkt-RF = 0.10, BAB =
+0.55, QMJ = **-0.56**. R² = 0.30 (15 quarterly observations, 4 fitted
+parameters, 11 residual degrees of freedom).
 
-Sector-neutral scoring surfaced a different, more sector-diverse set of
-holdings — utilities (EIX), basic materials (CF), consumer discretionary
-(DPZ, BF-B), alongside the financials/real-estate-heavy tilt the v1 run
-showed. This *also* outright beat the benchmark on raw CAGR this time
-(27.13% vs 21.85%), not just matched it — but with beta even lower (0.25
-vs 0.44) and drawdown similarly shallow. Directionally the same BAB/QMJ
-story as before, just a stronger version of it in this particular 15-point
-sample. That "stronger" result should make you *more* suspicious of
-small-sample noise, not more confident — see below.
+## The honest reading of the multi-factor result — and it's a real finding, not a clean confirmation
 
-## Why the alpha and Sharpe numbers should NOT be taken at face value
+Before this change, the hope (stated in v1/v2 of this document) was that
+multi-factor alpha would shrink toward the actual paper's near-zero figure
+once BAB/QMJ exposure was accounted for — the same pattern the real
+*Buffett's Alpha* paper finds for Berkshire. **That's not what happened
+here.** Alpha barely moved (25.46% → 23.51%), and the QMJ loading came
+back **negative** — the opposite sign of what a "quality tilt" should
+produce if this basket's returns actually ran through the quality
+channel the paper describes.
 
-1. **Sharpe 2.32** (up from 2.23 in v1) is further still above Berkshire's
-   actual 1976-2017 Sharpe of 0.76 (research doc section 1), on the same 15
-   quarterly points as before. A number moving further into "implausibly
-   good" territory between two methodology tweaks is a sign of small-sample
-   sensitivity to specification choices, not improving evidence.
-2. **Alpha 20.05%** is, as before, a single-factor (market-only, CAPM)
-   alpha — not the multi-factor, BAB/QMJ-controlled alpha the actual paper
-   computes (which lands near zero). This number is *consistent with*,
-   not evidence against, the paper's core claim that the apparent edge is
-   mostly unmeasured factor exposure. See section 9.2's "factor zoo"
-   caution (Harvey-Liu-Zhu) — don't trust a single headline number computed
-   on this little data without the decomposition the original researchers did.
-3. **An independent adversarial review of this project's methodology** (run
-   separately from this document) flagged something worth repeating here
-   plainly: this backtest is not an *independent* validation of the live
-   scoring methodology. `src/backtest.py` imports `FACTORS`, `METRIC_MAP`,
-   and the z-scoring functions directly from `src/scoring.py` — it replays
-   the already-finalized methodology against the one historical window
-   available, rather than testing the idea against held-out data. Read this
-   backtest as "a replay of today's methodology over the recent past," not
-   as independent proof the methodology is right.
+Three honest explanations, not mutually exclusive:
 
-## The first-quarter coverage figure moved, and the reason is now partly data-quality noise, not just methodology
+1. **Low R² (0.30) mechanically produces a large residual alpha.** These
+   three factors only explain 30% of this basket's quarterly return
+   variance. Whatever's driving the other 70% isn't BAB, QMJ, or the
+   market — the "factor zoo" caution in the research doc's section 9.2
+   applies directly: a large alpha against an incomplete factor set isn't
+   evidence of skill, it's evidence the regression is missing whatever
+   actually explains the returns.
+2. **The holdings don't look like a clean quality tilt.** This quarter's
+   top-10 — EIX, CF, EOG, MU, APA, AOS, CMCSA, MO, PGR, EXE — and the
+   pattern across the full window skew toward energy/materials cyclicals
+   (EOG, CF, APA, STLD) and semiconductor cyclicals (KLAC, LRCX, AVGO,
+   NVDA, MU) more than textbook "safe, boring, high-quality" names. A
+   commodity-cyclical tilt isn't what BAB/QMJ are built to explain, so of
+   course they don't explain it well.
+3. **11 residual degrees of freedom is not enough to trust the sign of a
+   coefficient**, let alone two (BAB=+0.55, QMJ=-0.56) that may simply be
+   fighting each other over shared variance in a small, collinear sample,
+   rather than reflecting real, opposite-signed exposures.
 
-Under sector-neutral scoring, far more tickers now clear the coverage
-threshold in the first quarter than in the original v1 run — but this run
-also had Yahoo rate-limiting degrading price-history availability
-mid-fetch (see the data-quality note above). The two effects are tangled
-together in this particular run's numbers; the original explanation still
-holds structurally (`earningsGrowth`/`revenueGrowth` need a prior annual
-report, thinnest at the window's edge), but don't read the exact
-per-quarter counts in a fresh run of this script as directly comparable to
-either v1 or this run without checking the "got price history for N/503"
-line first.
+**This is a more honest result than a clean "alpha shrinks toward zero"
+would have been.** It shows the multi-factor decomposition doesn't
+automatically validate the methodology just because you ran it — sometimes
+it tells you the strategy isn't actually running through the channel you
+hoped it was.
 
-## Turnover still fell over time
+## Still true from v2: the rest of the risk profile is a clean BAB-style result
 
-Holdings got "stickier" in the back half of the window (BKNG, BNY, KLAC,
-CF, EOG, CMCSA, FAST recur across many consecutive quarters) — the same
-incidental echo of low-turnover investing noted in v1, not materially
-changed by sector-neutral scoring.
+Beta of 0.34 and a max drawdown of -1.07% (vs. the benchmark's -4.33%) for
+a CAGR that *beat* the benchmark (35.92% vs 21.85%) is still a textbook
+low-beta, high-risk-adjusted-return shape — consistent with section 2 of
+the research doc regardless of what the alpha decomposition says about
+*why*. Turnover stayed low in the back half of the window (0.2-0.4 most
+quarters), echoing the low-turnover pattern noted in earlier versions of
+this document.
 
-## Methodology mismatch with the live screener: now closed, with a new caveat in its place
+## Everything else from v2 still applies unchanged
 
-v1's biggest flagged gap — the backtest scoring cross-sectionally while the
-dashboard defaulted to sector-neutral — is fixed. The cost: there's no free
-source of a ticker's *historical* point-in-time GICS sector, so this
-backtest applies each ticker's **current** sector retroactively across the
-whole ~4-year window. For a ticker that was reclassified or meaningfully
-changed business lines during that window, its earlier quarters are scored
-against today's peer group, not its peer group at the time. Over a 4-year
-window this is a minor, bounded approximation for most large-caps; it
-would NOT be a safe assumption over a multi-decade backtest.
+Backtest independence (this replays the same scoring code the live
+screener uses, not a held-out test — see src/scoring.py's shared imports),
+survivorship bias, the retroactive-sector approximation, the beta
+reconstruction mismatch with the live screener, and the short ~4-year
+window are all unchanged from v2 and not repeated in full here.
 
 ## Bottom line
 
-Still directionally consistent with the research (low beta, strong
-risk-adjusted profile — the BAB/QMJ story), and now methodologically
-consistent with what the live dashboard actually shows by default. But the
-sample is still far too short and this run's data quality was degraded by
-live rate-limiting, the standout alpha/Sharpe numbers are still single-
-factor/small-sample artifacts, and — per the point raised above — this
-backtest validates a replay of the methodology, not an independent test of
-it. Section 9.6 of `buffetts_alpha_research.md` ("the honest bottom line")
-still applies without modification: a disciplined starting shortlist worth
-continuing to track (see `src/journal.py`), not proof.
+The risk profile (low beta, small drawdown, decent Sharpe) still looks
+like a BAB-style result. The alpha decomposition — the specific thing
+this version was built to test — came back inconclusive at best: a large
+alpha that didn't shrink, a wrong-signed QMJ loading, and only 11 residual
+degrees of freedom to trust any of it. Section 9.6 of
+`buffetts_alpha_research.md` ("the honest bottom line") still applies:
+treat this as a disciplined starting shortlist worth continuing to track
+(see `src/journal.py` and `src/paper_investor.py`'s simulated portfolio),
+not as proof — and treat this specific quarter's multi-factor result as a
+reason for *more* skepticism about the alpha figure, not less.

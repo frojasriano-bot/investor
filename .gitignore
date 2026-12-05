@@ -4,6 +4,7 @@ __pycache__/
 data/fundamentals_cache.json
 data/sp500_constituents_cache.json
 data/backtest_cache/
+data/factors_cache.pkl
 notebooks/backtest_results.csv
 # data/suggestion_journal.csv is NOT a disposable cache (unlike the files
 # above) - it's the actual suggestion history. Still gitignored so routine

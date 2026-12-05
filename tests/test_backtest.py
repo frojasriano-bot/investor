@@ -144,3 +144,36 @@ def test_performance_report_matches_hand_calculation():
     assert report["beta_vs_benchmark"] == pytest.approx(1.6168224, abs=1e-4)
     assert report["annualized_alpha"] == pytest.approx(-0.1248598, abs=1e-4)
     assert report["benchmark_cagr"] == pytest.approx(0.1797002, abs=1e-5)
+
+
+def test_nan_statement_value_does_not_leak_through_as_a_computed_ratio():
+    """Regression test for a real bug found while adding interestCoverage:
+    row.get(...) on a financial-statement Series returns NaN (truthy in
+    Python) for a genuinely-missing value, not None - a plain
+    `x is not None` check silently lets it through, producing e.g.
+    ebit / nan = nan instead of correctly treating it as missing."""
+    fundamentals = pd.DataFrame(
+        {
+            "Net Income": [100.0], "Total Revenue": [1000.0], "Gross Profit": [500.0],
+            "Operating Income": [200.0], "EBITDA": [250.0], "EBIT": [220.0],
+            "Interest Expense": [float("nan")],  # genuinely missing, NaN not None
+            "Total Assets": [2000.0], "Stockholders Equity": [500.0],
+            "Current Assets": [300.0], "Current Liabilities": [200.0],
+            "Total Debt": [300.0], "Cash And Cash Equivalents": [100.0],
+            "Free Cash Flow": [50.0], "Cash Dividends Paid": [-10.0],
+            "Repurchase Of Capital Stock": [float("nan")],
+        },
+        index=[pd.Timestamp("2023-01-01")],
+    )
+    price = pd.DataFrame({"Close": [20.0], "Adj Close": [20.0]}, index=[pd.Timestamp("2023-06-01")])
+    shares = pd.Series([100.0], index=[pd.Timestamp("2023-06-01")])
+    history = {"NANROW": {"fundamentals": fundamentals, "price": price, "shares": shares, "sector": "Technology"}}
+
+    metrics = compute_point_in_time_metrics(history, [pd.Timestamp("2023-09-30")])
+    row = metrics.iloc[0]
+
+    assert row["interestCoverage"] is None, "NaN interest expense must not silently compute a ratio"
+    assert row["buybackYield"] is None, "NaN buyback amount must not silently compute a ratio"
+    # sanity check the fix isn't overzealous: a real (non-NaN) EBIT should
+    # still participate normally elsewhere
+    assert row["returnOnEquity"] == pytest.approx(100.0 / 500.0)

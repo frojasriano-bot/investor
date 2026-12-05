@@ -21,9 +21,10 @@ toward **safe, high-quality, cheap stocks**, not unexplainable genius.
 This project implements a four-factor **Buffett Score**:
 
 1. **Quality / profitability** — ROE, ROA, margins, Novy-Marx gross profitability
-2. **Safety** — low debt/equity, low beta, healthy current ratio
+2. **Safety** — low debt/equity, low beta, healthy current ratio, interest
+   coverage, low earnings volatility
 3. **Value** — low P/E, P/B, EV/EBITDA; high FCF yield
-4. **Capital discipline / payout** — sensible dividend/payout policy
+4. **Capital discipline / payout** — dividend yield, payout ratio, buyback yield
 
 Each stock gets z-scored on every metric relative to the chosen universe,
 averaged into four factor scores, then averaged again into one composite
@@ -76,6 +77,18 @@ guarantee you'd have bought at the logged price) — and not a substitute
 for the backtest's hundreds of overlapping daily entries being a weaker
 statistical signal than they might look like at a glance.
 
+### Simulated paper portfolio
+
+Below the per-ticker journal table, the dashboard also simulates a
+hypothetical $10,000 investor who actually acted on the journal: fully
+rebalancing into an equal-weight basket of whatever was logged each day,
+holding between log dates, tracked against a buy-and-hold S&P 500 starting
+from the same date and capital. See `src/paper_investor.py` — no
+transaction costs, slippage, tax, or partial shares modeled. Try it
+without waiting for real journal history with `python
+notebooks/demo_paper_investor.py`, which runs the same simulation against
+a synthetic (fake) rotation through real historical prices.
+
 ## Scheduled automation
 
 A Claude Code cloud routine runs this screener on the full S&P 500 every
@@ -115,7 +128,8 @@ fail silently (wrong number, not a crash) rather than loudly.
 ```
 research/   academic paper summaries + the methodology derivation
 src/        data fetching, scoring engine, rationale generator, universe
-            list, backtester, suggestion journal, run-health heartbeat
+            list, backtester, academic factor data, suggestion journal,
+            simulated paper investor, run-health heartbeat
 dashboard/  Streamlit app (the UI)
 tests/      pytest suite for the scoring and backtest math
 data/       local cache (gitignored-worthy; safe to delete anytime) -
@@ -135,7 +149,12 @@ Reconstructs the Buffett Score quarterly over the last ~4 years (the
 longest history free Yahoo Finance data supports), rebalances a top-10
 equal-weighted basket, nets out a flat transaction-cost assumption, and
 compares the result against the S&P 500 total return index — reporting
-CAGR, volatility, Sharpe, max drawdown, and beta/alpha. **Sector-neutral by
+CAGR, volatility, Sharpe, max drawdown, beta, and alpha **two ways**: a
+quick single-factor CAPM alpha, and a genuine multi-factor alpha regressed
+against AQR's own published BAB and QMJ factor series plus Fama-French's
+market factor (`src/factors.py`, free, same sources the research doc
+already cites) — the real version of the exact comparison the *Buffett's
+Alpha* paper itself makes, not a proxy. **Sector-neutral by
 default**, matching the live dashboard (pass `--no-sector-neutral` for the
 old universe-wide comparison) — since there's no free source of a ticker's
 *historical* sector, today's sector is applied retroactively across the
@@ -188,12 +207,19 @@ different universe.
 
 ## Possible next steps
 
-- Reconstruct historical point-in-time sector membership for the
-  backtest, instead of applying each ticker's current sector retroactively.
-- Add buyback yield to the payout factor and interest coverage / earnings
-  volatility to safety — currently the closest the implementation gets to
-  the research doc's fuller definitions of those factors (see §9.5 of the
-  research doc for the full list of what's intentionally not implemented).
-- A multi-factor (not single-factor CAPM) alpha decomposition for the
-  backtest, so the alpha/Sharpe figures are comparable to the original
-  papers' methodology instead of overstating the edge.
+- **Historical point-in-time sector membership — investigated, not
+  achievable with free data.** yfinance's `.info` only ever exposes a
+  ticker's *current* sector; there's no free source of historical GICS
+  classification. The retroactive-sector approximation (apply today's
+  sector across the whole backtest window) is likely the practical ceiling
+  here without a paid data provider.
+- The multi-factor alpha regression (above) came back inconclusive on its
+  first real run — see `research/backtest_findings.md`'s "honest reading"
+  section. Worth revisiting with more history once yfinance exposes it, or
+  cross-checking against the Fama-French 5-factor data `src/factors.py`
+  already fetches but doesn't yet regress against.
+- Multiple testing / p-hacking guardrail: nothing currently stops the live
+  screener's methodology (sector-neutral toggle, universe size, metric set)
+  from drifting out of sync with what the backtest last validated, with no
+  version/config stamp tying a `backtest_findings.md` run to the exact
+  code that produced it.

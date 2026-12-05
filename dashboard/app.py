@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.data_fetch import fetch_fundamentals
 from src.heartbeat import load_heartbeat, write_heartbeat
 from src.journal import evaluate_journal, load_journal, log_suggestions, summarize
+from src.paper_investor import simulate_paper_investor
 from src.rationale import explain
 from src.scoring import FACTORS, build_scores
 from src.universe import DEFAULT_UNIVERSE, fetch_sp500_tickers
@@ -213,3 +214,29 @@ else:
         }, na_rep="n/a"),
         use_container_width=True,
     )
+
+    st.subheader("💰 Simulated paper portfolio")
+    st.caption(
+        "A hypothetical investor who actually acted on this journal: starts with "
+        "$10,000, fully rebalances into an equal-weight basket of whatever was "
+        "logged each day, and holds between log dates. No transaction costs, "
+        "slippage, tax, or partial shares modeled — this compounds through "
+        "rebalances to answer \"what would $10,000 be worth today,\" which the "
+        "per-ticker table above can't (it's pseudo-replicated day-to-day if the "
+        "same ticker keeps getting re-logged — see research/backtest_findings.md)."
+    )
+    try:
+        with st.spinner("Simulating the paper portfolio..."):
+            sim = simulate_paper_investor(journal, initial_capital=10_000.0)
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Simulated value today", f"${sim['final_value']:,.0f}", f"{sim['total_return']:+.1%}")
+        c2.metric("S&P 500, same period", f"${sim['benchmark_final_value']:,.0f}" if sim["benchmark_final_value"] else "n/a",
+                  f"{sim['benchmark_total_return']:+.1%}" if sim["benchmark_total_return"] is not None else None)
+        c3.metric("Rebalances", sim["n_rebalances"])
+        st.dataframe(
+            sim["history"].rename(columns={"date": "Date", "portfolio_value": "Value", "holdings": "Holdings"})
+            .style.format({"Value": "${:,.2f}"}),
+            use_container_width=True,
+        )
+    except ValueError:
+        st.caption("Not enough journal history yet to simulate a paper portfolio.")

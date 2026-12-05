@@ -45,10 +45,13 @@ def explain(row: pd.Series) -> str:
         )
     )
     lines.append(
-        "- Safety: debt/equity {de}, beta {beta}, current ratio {cr}".format(
+        "- Safety: debt/equity {de}, beta {beta}, current ratio {cr}, interest coverage {ic}x, "
+        "earnings volatility {ev}".format(
             de=_fmt_num(row.get("debtToEquity")),
             beta=_fmt_num(row.get("beta")),
             cr=_fmt_num(row.get("currentRatio")),
+            ic=_fmt_num(row.get("interestCoverage")),
+            ev=_fmt_pct(row.get("earningsVolatility")),
         )
     )
     lines.append(
@@ -59,9 +62,10 @@ def explain(row: pd.Series) -> str:
         )
     )
     lines.append(
-        "- Payout: dividend yield {dy}, payout ratio {pr}".format(
+        "- Payout: dividend yield {dy}, payout ratio {pr}, buyback yield {by}".format(
             dy=_fmt_pct(row.get("dividendYield")),
             pr=_fmt_pct(row.get("payoutRatio")),
+            by=_fmt_pct(row.get("buybackYield")),
         )
     )
 

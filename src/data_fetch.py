@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
 import yfinance as yf
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
@@ -44,9 +45,24 @@ def _save_cache(cache: dict[str, Any]) -> None:
     CACHE_FILE.write_text(json.dumps(cache, indent=2))
 
 
+def _earnings_volatility(income_stmt) -> float | None:
+    """Std dev of YoY net income growth across whatever annual periods
+    yfinance exposes (columns are newest-first; drop zero/missing years
+    rather than let them produce a nonsensical growth rate)."""
+    if "Net Income" not in income_stmt.index:
+        return None
+    ni = income_stmt.loc["Net Income"].dropna()
+    ni = ni[ni != 0]
+    if len(ni) < 3:
+        return None
+    growth = ni.iloc[::-1].pct_change().dropna()  # oldest -> newest
+    return float(growth.std(ddof=1)) if len(growth) >= 2 else None
+
+
 def _fetch_one(ticker: str) -> tuple[str, dict]:
     try:
-        info = yf.Ticker(ticker).info
+        tk = yf.Ticker(ticker)
+        info = tk.info
     except Exception as exc:  # noqa: BLE001 - network/3rd-party calls can fail many ways
         return ticker, {"_error": str(exc)}
 
@@ -57,6 +73,31 @@ def _fetch_one(ticker: str) -> tuple[str, dict]:
     # FCF yield: free cash flow / market cap
     fcf, mc = data.get("freeCashflow"), data.get("marketCap")
     data["fcfYield"] = (fcf / mc) if fcf and mc else None
+
+    # Interest coverage + earnings volatility: not in .info, need the
+    # income statement - one more network call, accepted for the coverage.
+    try:
+        income = tk.income_stmt
+        ebit = income.loc["EBIT"].iloc[0] if "EBIT" in income.index and income.shape[1] else None
+        interest_exp = income.loc["Interest Expense"].iloc[0] if "Interest Expense" in income.index and income.shape[1] else None
+        # .iloc[0] on a statement row returns NaN (truthy!) for a genuinely
+        # missing value, not None - pd.notna() catches both None and NaN.
+        data["interestCoverage"] = (
+            (ebit / abs(interest_exp)) if pd.notna(ebit) and pd.notna(interest_exp) and interest_exp != 0 else None
+        )
+        data["earningsVolatility"] = _earnings_volatility(income)
+    except Exception:
+        data["interestCoverage"] = None
+        data["earningsVolatility"] = None
+
+    # Buyback yield: not in .info either, needs the cash flow statement.
+    try:
+        cashflow = tk.cashflow
+        buyback = cashflow.loc["Repurchase Of Capital Stock"].iloc[0] if "Repurchase Of Capital Stock" in cashflow.index and cashflow.shape[1] else None
+        data["buybackYield"] = (abs(buyback) / mc) if pd.notna(buyback) and mc else None
+    except Exception:
+        data["buybackYield"] = None
+
     return ticker, data
 
 
