@@ -19,6 +19,7 @@ import streamlit as st
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from src.data_fetch import fetch_fundamentals
+from src.journal import evaluate_journal, load_journal, log_suggestions, summarize
 from src.rationale import explain
 from src.scoring import FACTORS, build_scores
 from src.universe import DEFAULT_UNIVERSE, fetch_sp500_tickers
@@ -141,4 +142,48 @@ else:
         "guarantees of quality — a stock can only look 'safe' or 'cheap' "
         "relative to the peers you included. Data via Yahoo Finance (yfinance); "
         "fields are sometimes missing or delayed. Always do your own research."
+    )
+
+    if st.button("📓 Log these suggestions to the journal"):
+        n_new = log_suggestions(df, top_n)
+        st.success(f"Logged {n_new} new suggestion(s). Re-logging the same ticker on the same day is a no-op.")
+
+st.divider()
+st.header("📓 Suggestion journal")
+st.caption(
+    "Tracks what the screener suggested over time and how those tickers actually "
+    "performed since — not a real portfolio (no position sizing, no costs, no "
+    "guarantee you'd have bought at the logged price)."
+)
+journal = load_journal()
+if journal.empty:
+    st.info(
+        "No suggestions logged yet. Run the screener above and click "
+        "**Log these suggestions to the journal** to start tracking."
+    )
+else:
+    with st.spinner("Checking how logged suggestions have performed since..."):
+        evaluated = evaluate_journal(journal)
+    stats = summarize(evaluated)
+    if stats["n"] > 0:
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Win rate vs. S&P 500", f"{stats['win_rate']:.0%}")
+        c2.metric("Avg. return since logged", f"{stats['avg_return']:.1%}")
+        c3.metric("Avg. excess return vs. S&P 500", f"{stats['avg_excess_return']:+.1%}")
+    else:
+        st.caption("All logged suggestions are too recent (0 trading days) to measure a return yet.")
+
+    display_cols = {
+        "date": "Logged", "ticker": "Ticker", "shortName": "Name", "sector": "Sector",
+        "BuffettScore": "Score", "price_at_log": "Price then", "current_price": "Price now",
+        "return_since_logged": "Return", "benchmark_return": "S&P 500 return",
+        "excess_return": "Excess", "days_held": "Days",
+    }
+    display = evaluated[list(display_cols.keys())].rename(columns=display_cols).sort_values("Logged", ascending=False)
+    st.dataframe(
+        display.style.format({
+            "Score": "{:.2f}", "Price then": "{:.2f}", "Price now": "{:.2f}",
+            "Return": "{:+.1%}", "S&P 500 return": "{:+.1%}", "Excess": "{:+.1%}",
+        }, na_rep="n/a"),
+        use_container_width=True,
     )

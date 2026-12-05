@@ -33,6 +33,7 @@ slightly optimistic), no realistic slippage curve.
 from __future__ import annotations
 
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +53,7 @@ TOP_N = 10
 ONE_WAY_COST_BPS = 5  # 5bps per leg = ~10bps round-trip, applied to each quarter's turnover
 MIN_FACTOR_COVERAGE = 0.5  # drop a stock from a factor's score if >50% of that factor's metrics are missing
 BETA_WINDOW_DAYS = 252
+DEFAULT_MAX_WORKERS = 10  # each ticker needs ~5 sequential yfinance calls; sequential across tickers too would be impractical at S&P 500 scale
 
 ANNUAL_INCOME_ROWS = ["Net Income", "Total Revenue", "Gross Profit", "Operating Income", "EBITDA"]
 ANNUAL_BALANCE_ROWS = [
@@ -150,8 +152,17 @@ def fetch_ticker_history(ticker: str, start: str, force_refresh: bool = False) -
     return payload
 
 
-def fetch_universe_history(tickers: list[str], start: str, force_refresh: bool = False) -> dict[str, dict]:
-    return {t: fetch_ticker_history(t, start, force_refresh=force_refresh) for t in tickers}
+def fetch_universe_history(
+    tickers: list[str], start: str, force_refresh: bool = False, max_workers: int = DEFAULT_MAX_WORKERS
+) -> dict[str, dict]:
+    def _one(t: str) -> tuple[str, dict]:
+        return t, fetch_ticker_history(t, start, force_refresh=force_refresh)
+
+    results: dict[str, dict] = {}
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        for ticker, history in pool.map(_one, tickers):
+            results[ticker] = history
+    return results
 
 
 # ---------------------------------------------------------------------------

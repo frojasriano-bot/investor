@@ -1,7 +1,7 @@
 """Backtest the Buffett Score methodology over the free historical data
 yfinance exposes, and compare it against the S&P 500 total return index.
 
-Run with:  python notebooks/backtest_buffett_score.py [--tickers AAPL,MSFT,...] [--refresh]
+Run with:  python notebooks/backtest_buffett_score.py [--tickers AAPL,MSFT,...] [--sp500] [--refresh]
 
 See src/backtest.py for the full methodology writeup and its caveats.
 This is a research/education tool — NOT investment advice, and NOT a
@@ -27,7 +27,7 @@ from src.backtest import (
     performance_report,
     run_backtest,
 )
-from src.universe import DEFAULT_UNIVERSE
+from src.universe import DEFAULT_UNIVERSE, fetch_sp500_tickers
 
 import yfinance as yf
 
@@ -35,15 +35,22 @@ import yfinance as yf
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--tickers", type=str, default=None, help="Comma-separated override of the default universe")
+    parser.add_argument("--sp500", action="store_true", help="Use the full S&P 500 instead of the default 54-stock universe")
     parser.add_argument("--refresh", action="store_true", help="Bypass the backtest data cache")
+    parser.add_argument("--max-workers", type=int, default=10, help="Concurrent yfinance fetch threads")
     args = parser.parse_args()
 
-    tickers = [t.strip().upper() for t in args.tickers.split(",")] if args.tickers else DEFAULT_UNIVERSE
+    if args.tickers:
+        tickers = [t.strip().upper() for t in args.tickers.split(",")]
+    elif args.sp500:
+        tickers = fetch_sp500_tickers()
+    else:
+        tickers = DEFAULT_UNIVERSE
     start = (datetime.now() - timedelta(days=365 * LOOKBACK_YEARS)).strftime("%Y-%m-%d")
 
     print(f"Fetching {len(tickers)} tickers' annual fundamentals, prices, and shares history since {start}...")
     print("(cached for 7 days after first run - this is the slow part)")
-    history = fetch_universe_history(tickers, start=start, force_refresh=args.refresh)
+    history = fetch_universe_history(tickers, start=start, force_refresh=args.refresh, max_workers=args.max_workers)
 
     n_ok = sum(1 for h in history.values() if not h["price"].empty)
     print(f"Got price history for {n_ok}/{len(tickers)} tickers.\n")

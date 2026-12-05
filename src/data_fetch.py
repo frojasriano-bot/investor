@@ -19,7 +19,7 @@ DEFAULT_MAX_WORKERS = 10  # yfinance calls are I/O-bound; sequential fetching ~5
 # The .info fields we actually use downstream. Keeping an explicit allowlist
 # avoids caching huge, mostly-irrelevant payloads for every ticker.
 FIELDS = [
-    "shortName", "sector", "industry", "marketCap",
+    "shortName", "sector", "industry", "marketCap", "currentPrice",
     "returnOnEquity", "returnOnAssets", "grossMargins", "operatingMargins",
     "earningsGrowth", "revenueGrowth",
     "debtToEquity", "currentRatio", "beta",

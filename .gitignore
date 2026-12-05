@@ -5,4 +5,9 @@ data/fundamentals_cache.json
 data/sp500_constituents_cache.json
 data/backtest_cache/
 notebooks/backtest_results.csv
+# data/suggestion_journal.csv is NOT a disposable cache (unlike the files
+# above) - it's the actual suggestion history. Still gitignored so routine
+# use doesn't create noisy diffs, but back it up yourself if you care about
+# the history; it won't regenerate.
+data/suggestion_journal.csv
 .streamlit/
