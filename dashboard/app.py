@@ -63,6 +63,17 @@ with st.sidebar:
         tickers = [t.strip().upper() for t in raw.split(",") if t.strip()]
 
     top_n = st.slider("Show top N suggestions", 5, 100, 15)
+    sector_neutral = st.checkbox(
+        "Sector-neutral scoring (recommended)",
+        value=True,
+        help=(
+            "Z-score each metric within its GICS sector instead of across "
+            "the whole universe, so capital-intensive sectors (utilities, "
+            "energy) aren't unfairly penalized on leverage/margins against "
+            "asset-light sectors (software). Sectors with too few stocks "
+            "in your chosen universe fall back to universe-wide scoring."
+        ),
+    )
     run = st.button("Run screener", type="primary", disabled=not tickers)
 
     st.divider()
@@ -79,7 +90,7 @@ if "scores" not in st.session_state:
 if run:
     with st.spinner(f"Fetching fundamentals for {len(tickers)} tickers..."):
         fundamentals = fetch_fundamentals(tickers, force_refresh=force_refresh)
-        st.session_state.scores = build_scores(fundamentals)
+        st.session_state.scores = build_scores(fundamentals, sector_neutral=sector_neutral)
 
 df = st.session_state.scores
 
@@ -124,8 +135,9 @@ else:
     with st.expander("Show raw data / factor scores for full universe"):
         st.dataframe(df, use_container_width=True)
 
+    peer_group = "its sector" if sector_neutral else "the chosen universe"
     st.caption(
-        "Scores are z-scores relative to the chosen universe, not absolute "
+        f"Scores are z-scores relative to {peer_group}, not absolute "
         "guarantees of quality — a stock can only look 'safe' or 'cheap' "
         "relative to the peers you included. Data via Yahoo Finance (yfinance); "
         "fields are sometimes missing or delayed. Always do your own research."
