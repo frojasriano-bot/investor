@@ -64,11 +64,29 @@ data/       local cache (gitignored-worthy; safe to delete anytime)
 notebooks/  scratch space for further exploration / backtesting later
 ```
 
+## Backtesting
+
+```powershell
+python notebooks/backtest_buffett_score.py
+```
+
+Reconstructs the Buffett Score quarterly over the last ~4 years (the
+longest history free Yahoo Finance data supports) for the default universe,
+rebalances a top-10 equal-weighted basket, nets out a flat transaction-cost
+assumption, and compares the result against the S&P 500 total return index
+— reporting CAGR, volatility, Sharpe, max drawdown, and beta/alpha. Prints
+a full list of caveats (survivorship bias, look-ahead bias, a noisier beta
+reconstruction than the live screener uses, etc.) with the results; read
+them before drawing any conclusions. See `src/backtest.py` for the full
+methodology writeup. Results are cached in `data/backtest_cache/` for 7
+days; pass `--refresh` to bypass it, or `--tickers AAPL,MSFT,...` to test a
+different universe.
+
 ## Limitations / honest caveats
 
-- **No backtest yet.** This screens *today's* fundamentals; it does not
-  simulate historical performance of the strategy. (See "Possible next
-  steps" below.)
+- **Backtest is short and illustrative, not proof.** See "Backtesting"
+  above — ~4 years / 15 quarters isn't enough data to separate skill from
+  noise, and it inherits survivorship bias from reusing today's universe.
 - **Free data quality.** `yfinance` fields are sometimes missing, delayed,
   or inconsistent across tickers — treat scores as directional, not precise.
 - **Relative, not absolute, scoring.** Z-scores are computed *within your
@@ -81,8 +99,6 @@ notebooks/  scratch space for further exploration / backtesting later
 
 ## Possible next steps
 
-- Add a historical backtester (pull multi-year fundamentals + prices, see
-  how the top-ranked basket would have performed vs. the S&P 500).
 - Expand the universe to the full S&P 500 / 1500 automatically.
 - Add sector-neutral scoring (z-score within sector, not across the whole
   universe) so e.g. capital-intensive utilities aren't unfairly penalized

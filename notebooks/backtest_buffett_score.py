@@ -1,0 +1,121 @@
+"""Backtest the Buffett Score methodology over the free historical data
+yfinance exposes, and compare it against the S&P 500 total return index.
+
+Run with:  python notebooks/backtest_buffett_score.py [--tickers AAPL,MSFT,...] [--refresh]
+
+See src/backtest.py for the full methodology writeup and its caveats.
+This is a research/education tool — NOT investment advice, and NOT a
+backtest of an executable trading strategy.
+"""
+import argparse
+import sys
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from src.backtest import (
+    BENCHMARK_TICKER,
+    LOOKBACK_YEARS,
+    MIN_FACTOR_COVERAGE,
+    ONE_WAY_COST_BPS,
+    TOP_N,
+    benchmark_quarterly_returns,
+    fetch_universe_history,
+    performance_report,
+    run_backtest,
+)
+from src.universe import DEFAULT_UNIVERSE
+
+import yfinance as yf
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--tickers", type=str, default=None, help="Comma-separated override of the default universe")
+    parser.add_argument("--refresh", action="store_true", help="Bypass the backtest data cache")
+    args = parser.parse_args()
+
+    tickers = [t.strip().upper() for t in args.tickers.split(",")] if args.tickers else DEFAULT_UNIVERSE
+    start = (datetime.now() - timedelta(days=365 * LOOKBACK_YEARS)).strftime("%Y-%m-%d")
+
+    print(f"Fetching {len(tickers)} tickers' annual fundamentals, prices, and shares history since {start}...")
+    print("(cached for 7 days after first run - this is the slow part)")
+    history = fetch_universe_history(tickers, start=start, force_refresh=args.refresh)
+
+    n_ok = sum(1 for h in history.values() if not h["price"].empty)
+    print(f"Got price history for {n_ok}/{len(tickers)} tickers.\n")
+
+    benchmark_price = yf.Ticker(BENCHMARK_TICKER).history(start=start, auto_adjust=False)["Adj Close"]
+    benchmark_price.index = pd.to_datetime(benchmark_price.index).tz_localize(None)
+
+    result = run_backtest(tickers, history, benchmark_price, top_n=TOP_N, min_coverage=MIN_FACTOR_COVERAGE, one_way_cost_bps=ONE_WAY_COST_BPS)
+    bench_returns = benchmark_quarterly_returns(benchmark_price, result["rebalance_dates"])
+    report = performance_report(result["quarterly_returns"], bench_returns)
+
+    print("=" * 72)
+    print("QUARTERLY HOLDINGS (top-N by BuffettScore, equal-weighted)")
+    print("=" * 72)
+    for entry in result["holdings_log"]:
+        print(f"{entry['date'].date()}  ({entry['n_scored']} tickers passed the coverage threshold)")
+        print(f"  -> {', '.join(entry['holdings']) if entry['holdings'] else '(none - insufficient data)'}")
+
+    print()
+    print("=" * 72)
+    print("PERFORMANCE  (Buffett Score top-10, quarterly rebalance, net of costs)")
+    print("=" * 72)
+    print(f"Quarters backtested:        {report['n_quarters']}")
+    print(f"CAGR:                       {report['cagr']:.2%}")
+    print(f"Benchmark CAGR (S&P 500 TR):{report['benchmark_cagr']:.2%}")
+    print(f"Annualized volatility:      {report['annualized_vol']:.2%}")
+    print(f"Sharpe ratio (rf=0):        {report['sharpe']:.2f}")
+    print(f"Max drawdown:               {report['max_drawdown']:.2%}")
+    print(f"Beta vs. S&P 500 TR:        {report['beta_vs_benchmark']:.2f}")
+    print(f"Annualized alpha:           {report['annualized_alpha']:.2%}")
+
+    out_csv = Path(__file__).resolve().parent / "backtest_results.csv"
+    pd.DataFrame({
+        "date": result["rebalance_dates"],
+        "quarterly_return": result["quarterly_returns"].values,
+        "benchmark_return": bench_returns.values,
+        "turnover": result["turnover"].values,
+        "nav": result["nav"].values,
+    }).to_csv(out_csv, index=False)
+    print(f"\nFull quarterly series written to {out_csv}")
+
+    print()
+    print("=" * 72)
+    print("CAVEATS (read before drawing any conclusions)")
+    print("=" * 72)
+    print(f"""- Only ~{LOOKBACK_YEARS} years of history: free yfinance annual statements don't go
+  back further. {report['n_quarters']} quarters is not enough data to distinguish skill
+  from noise - treat every number above as illustrative, not proof.
+- Survivorship bias: the universe is today's {len(tickers)} large-cap survivors,
+  backtested against their own past. Companies that would have been
+  screened out or delisted along the way aren't in this universe at all.
+- Look-ahead / reporting-lag: a company's annual report is treated as known
+  the instant yfinance reports its fiscal year end date, with no allowance
+  for the real-world filing delay (typically 6-10 weeks).
+- Fundamentals (quality/safety/payout) only actually change when each
+  company's own ~annual report rolls in; only the value factor (which
+  depends on live price) moves every quarter.
+- Flat {ONE_WAY_COST_BPS * 2}bps round-trip cost assumption on turnover - not a real
+  slippage model, no market-impact or liquidity effects.
+- Minimum data coverage threshold ({MIN_FACTOR_COVERAGE:.0%} of a factor's metrics) is
+  stricter than the live screener, so some tickers may be excluded from a
+  quarter's ranking here that the dashboard would still show a score for.
+- Beta mismatch with the live screener: the dashboard shows Yahoo's own
+  '.info' beta (~5 years of monthly returns). There's no free source of a
+  *historical* point-in-time version of that, so this backtest estimates
+  beta from a trailing ~1 year of daily returns instead - a noisier, higher
+  frequency measure that can diverge meaningfully (even flip sign) from
+  Yahoo's for low-beta defensive names. The "safety" factor here is not
+  directly comparable to what the live screener would show for the same
+  ticker today.
+This is a research/education tool. Not investment advice.""")
+
+
+if __name__ == "__main__":
+    main()
