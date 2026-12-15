@@ -1,10 +1,10 @@
 {
-  "timestamp": 1797254082.0297353,
-  "run_at_utc": "2026-12-14T13:14:42Z",
+  "timestamp": 1797340490.599179,
+  "run_at_utc": "2026-12-15T13:14:50Z",
   "tickers_attempted": 0,
   "tickers_ok": 0,
   "success_fraction": 0.0,
   "status": "degraded",
   "new_suggestions_logged": 0,
-  "note": "scheduled cloud routine: BLOCKED before fetching any data - network proxy refused en.wikipedia.org (403, no rule allows this host), needed to fetch the S&P 500 constituent list. yfinance (Yahoo Finance) hosts are also not on the allowlist and would likely fail the same way."
+  "note": "scheduled cloud routine: BLOCKED before fetching any data - network proxy refused en.wikipedia.org (403, no rule allows this host) for the S&P 500 constituent list, same as the prior run. Tried to create a dedicated cloud environment with the needed hosts (Wikipedia + Yahoo Finance) but that requires human approval, which is not available during an unattended scheduled run."
 }
