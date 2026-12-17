@@ -1,10 +1,10 @@
 {
-  "timestamp": 1797426887.4434762,
-  "run_at_utc": "2026-12-16T13:14:47Z",
+  "timestamp": 1797512679.102719,
+  "run_at_utc": "2026-12-17T13:04:39Z",
   "tickers_attempted": 0,
   "tickers_ok": 0,
   "success_fraction": 0.0,
   "status": "degraded",
   "new_suggestions_logged": 0,
-  "note": "Run failed before any data was fetched: network proxy blocked en.wikipedia.org (403 Forbidden) needed to fetch the S&P 500 ticker list. Environment needs en.wikipedia.org and Yahoo Finance hosts allowlisted; requires human approval via create_environment, which is not available on an unattended scheduled run."
+  "note": "scheduled cloud routine: BLOCKED - Couldn't fetch the S&P 500 constituent list from Wikipedia: HTTPSConnectionPool(host='en.wikipedia.org', port=443): Max retries exceeded with url: /wiki/List_of_S%26P_500_companies (Caused by ProxyError('Unable to connect to proxy', OSError('Tunnel connection failed: 403 Forbidden (agent proxy: no rule or network setting allows this host)'))). Third consecutive degraded run (Dec 15-17) for the same reason: the Default cloud environment's network allowlist does not include en.wikipedia.org or Yahoo Finance hosts. Fixing this requires a human to approve a network/environment change, which cannot happen on an unattended scheduled run."
 }
