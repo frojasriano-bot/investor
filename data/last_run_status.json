@@ -1,10 +1,10 @@
 {
-  "timestamp": 1798031716.4750226,
-  "run_at_utc": "2026-12-23T13:15:16Z",
+  "timestamp": 1798117484.4734192,
+  "run_at_utc": "2026-12-24T13:04:44Z",
   "tickers_attempted": 0,
   "tickers_ok": 0,
   "success_fraction": 0.0,
   "status": "degraded",
   "new_suggestions_logged": 0,
-  "note": "scheduled cloud routine: BLOCKED - Couldn't fetch the S&P 500 constituent list from Wikipedia: HTTPSConnectionPool(host='en.wikipedia.org', port=443): Max retries exceeded with url: /wiki/List_of_S%26P_500_companies (Caused by ProxyError('Unable to connect to proxy', OSError('Tunnel connection failed: 403 Forbidden (agent proxy: no rule or network setting allows this host)'))). Seventh consecutive degraded run (Dec 15-19, 21-23) for the same reason: the Default cloud environment network allowlist does not include en.wikipedia.org or Yahoo Finance hosts. A human needs to add en.wikipedia.org and the Yahoo Finance hosts (query1.finance.yahoo.com, query2.finance.yahoo.com, finance.yahoo.com, fc.yahoo.com) to the environment allowed hosts in Settings, or approve an environment change live."
+  "note": "network blocked: outbound proxy refused en.wikipedia.org and Yahoo Finance hosts (403, no allowlist rule); environment allowlist change needs human approval, not available on this unattended run"
 }
