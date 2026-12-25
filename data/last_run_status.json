@@ -1,10 +1,10 @@
 {
-  "timestamp": 1798117484.4734192,
-  "run_at_utc": "2026-12-24T13:04:44Z",
+  "timestamp": 1798203874.8540995,
+  "run_at_utc": "2026-12-25T13:04:34Z",
   "tickers_attempted": 0,
   "tickers_ok": 0,
   "success_fraction": 0.0,
   "status": "degraded",
   "new_suggestions_logged": 0,
-  "note": "network blocked: outbound proxy refused en.wikipedia.org and Yahoo Finance hosts (403, no allowlist rule); environment allowlist change needs human approval, not available on this unattended run"
+  "note": "scheduled cloud routine FAILED before fetching any data: network proxy blocked en.wikipedia.org (403 Forbidden, agent proxy host not allowed) while fetching the S&P 500 ticker list. No tickers were attempted. Requested en.wikipedia.org + yfinance hosts be added to the environment allowlist; the request needs a human to approve it (none is present on a scheduled run)."
 }
