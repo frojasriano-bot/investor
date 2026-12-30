@@ -1,10 +1,10 @@
 {
-  "timestamp": 1798549476.1558459,
-  "run_at_utc": "2026-12-29T13:04:36Z",
+  "timestamp": 1798635861.7703466,
+  "run_at_utc": "2026-12-30T13:04:21Z",
   "tickers_attempted": 0,
   "tickers_ok": 0,
   "success_fraction": 0.0,
   "status": "degraded",
   "new_suggestions_logged": 0,
-  "note": "scheduled cloud routine FAILED before fetching any data: network proxy blocked en.wikipedia.org (403 Forbidden, agent proxy host not allowed) while fetching the S&P 500 ticker list. No tickers were attempted. 9th consecutive day of this exact failure. Attempted to fix the Default environment allowlist via update_environment (add en.wikipedia.org, query1.finance.yahoo.com, query2.finance.yahoo.com, fc.yahoo.com, finance.yahoo.com); refused because no human was present to approve on this unattended run. A person can approve by opening this run and replying, or by adding these hosts in environment settings themselves."
+  "note": "scheduled cloud routine FAILED before fetching any data: network proxy blocked en.wikipedia.org (403 Forbidden, agent proxy host not allowed) while fetching the S&P 500 ticker list. No tickers were attempted. 10th consecutive day of this exact failure. Attempted to fix the Default environment allowlist via update_environment (add en.wikipedia.org, query1.finance.yahoo.com, query2.finance.yahoo.com, fc.yahoo.com, finance.yahoo.com); refused again because no human was present to approve on this unattended run. A person can approve by opening this run and replying, or by adding these hosts in environment settings themselves."
 }
