@@ -1,10 +1,10 @@
 {
-  "timestamp": 1798722289.9153917,
-  "run_at_utc": "2026-12-31T13:04:49Z",
+  "timestamp": 1798808676.5288906,
+  "run_at_utc": "2027-01-01T13:04:36Z",
   "tickers_attempted": 0,
   "tickers_ok": 0,
   "success_fraction": 0.0,
   "status": "degraded",
   "new_suggestions_logged": 0,
-  "note": "scheduled cloud routine: blocked before fetching any tickers - network policy denied en.wikipedia.org (S&P 500 constituent list), so the universe could not be built; no journal update attempted"
+  "note": "scheduled cloud routine: blocked before fetching any tickers - network policy denied en.wikipedia.org (S&P 500 constituent list), so the universe could not be built; no journal update attempted. Attempted to fix via update_environment (add en.wikipedia.org + Yahoo Finance hosts to allowlist) but the request requires human approval, unavailable on an unattended scheduled run."
 }
